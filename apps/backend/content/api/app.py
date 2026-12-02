@@ -95,7 +95,7 @@ from content.storage.layout import (
 )
 from content.storage.migrate_layout import migrate_layout
 from content.storage.paths import owner_storage_report, storage_report
-from content.storage.roots import owner_roots, validate_layout
+from content.storage.roots import owner_roots, shared_roots, validate_layout
 
 
 class AnalysisRequest(BaseModel):
@@ -646,9 +646,13 @@ def create_app(
         decision on behalf of every user of the installation.
         """
         purged_rows = store.purge_analyses()
-        cache_root = settings.cache_dir or (settings.data_dir / "cache")
+        # `shared_roots`, not a second derivation of the same path: the writer
+        # (`AnalysisService`) locates this cache that way, so a purge that
+        # computes the directory by hand is a purge that can come to look
+        # somewhere the writer never wrote. The two expressions agree today —
+        # which is exactly how long that kind of pair agrees for.
         purged_files = AnalysisJsonCache(
-            cache_root, settings.analysis_ttl_hours
+            shared_roots(settings).cache, settings.analysis_ttl_hours
         ).purge()
         return {"purged_analyses": purged_rows, "purged_files": purged_files}
 
