@@ -408,7 +408,15 @@ def main(argv: list[str] | None = None) -> None:
             print("content-mcp (uninstalled source tree)")
         return
     if args:
-        print(f"content-mcp: unexpected argument {args[0]!r} (try --help)")
+        # stderr, not stdout: a diagnostic never belongs on the channel that
+        # carries JSON-RPC framing, and `--help`/`--version` above are the only
+        # two things this command is ever asked to *print*. The sibling refusal
+        # in `_transport_config` already answers on stderr (SystemExit with a
+        # message does), so this is the one place the two diverged.
+        print(
+            f"content-mcp: unexpected argument {args[0]!r} (try --help)",
+            file=sys.stderr,
+        )
         raise SystemExit(2)
     transport, kwargs = _transport_config()
     build_server(local_paths_allowed=(transport == "stdio")).run(transport, **kwargs)
