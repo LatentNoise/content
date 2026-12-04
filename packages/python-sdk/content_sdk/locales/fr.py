@@ -82,6 +82,11 @@ TRANSLATIONS: dict[str, str] = {
     "status.job.partially_succeeded": "partiellement réussie",
     "status.job.failed": "échouée",
     "status.job.cancelled": "annulée",
+    # Une tâche ne porte jamais ces trois-là ; une étape, oui — d'où le féminin,
+    # qui s'accorde avec « étape » comme les libellés ci-dessus avec « tâche ».
+    "status.job.pending": "en attente",
+    "status.job.ready": "prête",
+    "status.job.skipped": "ignorée",
     # === HomeTube ===
     # why an output is not on offer
     "ht.reason.unavailable": "indisponible pour cette source",

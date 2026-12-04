@@ -40,6 +40,15 @@ CAPABILITY_STATUS_RANK: dict[str, int] = {
 #: `status -> (icon, colour)` for a job or a step. Presentation, but shared
 #: presentation: the same state must not look different depending on which of
 #: the three UIs you are in.
+#:
+#: **It must carry both vocabularies**, because all three UIs render a job's
+#: steps through it and `content.domain.job.StepStatus` has three words a job
+#: never has. `pending` and `ready` are the step twins of `created` and
+#: `queued`, and deliberately look like them; `skipped` is its own state and
+#: must not be mistaken for a step that has simply not started — it is the
+#: normal outcome of an optional step under `best_effort`, and the reason a job
+#: comes back `partially_succeeded`. `tests/test_status_vocabulary.py` reads the
+#: engine's own Literals and fails when a status added there is missing here.
 JOB_STATUS_DISPLAY: dict[str, tuple[str, str]] = {
     "succeeded": ("✅", "#3fca6b"),
     "partially_succeeded": ("🟡", "#e8b64c"),
@@ -47,9 +56,12 @@ JOB_STATUS_DISPLAY: dict[str, tuple[str, str]] = {
     "cancelled": ("⚪️", "#8b93a3"),
     "running": ("🔵", "#5b9dff"),
     "queued": ("🕒", "#5b9dff"),
+    "ready": ("🕒", "#5b9dff"),
     "planning": ("🧩", "#5b9dff"),
     "validating": ("🧪", "#5b9dff"),
     "created": ("•", "#8b93a3"),
+    "pending": ("•", "#8b93a3"),
+    "skipped": ("⏭️", "#8b93a3"),
 }
 
 #: `status -> (icon, colour)` for a *capability*. A different vocabulary from a

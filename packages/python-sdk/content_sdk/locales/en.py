@@ -73,6 +73,11 @@ TRANSLATIONS: dict[str, str] = {
     "status.job.partially_succeeded": "partially succeeded",
     "status.job.failed": "failed",
     "status.job.cancelled": "cancelled",
+    # A job never wears these three; a step does, and all three UIs read both
+    # vocabularies through `job_label` (content_sdk.status).
+    "status.job.pending": "pending",
+    "status.job.ready": "ready",
+    "status.job.skipped": "skipped",
     # === HomeTube ===
     # why an output is not on offer
     "ht.reason.unavailable": "not available for this source",
