@@ -265,7 +265,19 @@ class SyncTransport:
         interrupted transfer never leaves a truncated file wearing the real
         name. No retry: replaying a partial stream needs range requests, and
         silently resuming into a half-written file would be worse than failing.
+
+        *destination* names a **file**. A directory is refused before anything
+        is transferred: its `.part` sibling would be written next to it rather
+        than inside it — outside the directory the caller named — and the
+        rename would then fail with an `IsADirectoryError` naming a path the
+        caller never asked for. Checked here rather than only at the callers
+        because it is the layer that does the writing.
         """
+        if destination.is_dir():
+            raise ValueError(
+                f"{destination} is a directory; stream_to writes one file and "
+                "needs the file's own path."
+            )
         url = _api_url(self.base_url, path)
         partial = destination.with_name(destination.name + ".part")
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -279,13 +291,15 @@ class SyncTransport:
                     for chunk in response.iter_bytes(chunk_size=1024 * 256):
                         handle.write(chunk)
                         written += len(chunk)
+            # Inside the guard: a rename that fails leaves no `.part` behind
+            # either, which is the promise the docstring makes above.
+            os.replace(partial, destination)
         except httpx.TransportError as exc:
             partial.unlink(missing_ok=True)
             raise TransportError(str(exc)) from exc
         except BaseException:
             partial.unlink(missing_ok=True)
             raise
-        os.replace(partial, destination)
         return written
 
 

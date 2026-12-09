@@ -39,6 +39,21 @@ def _sources_list(sources: Any) -> list[dict[str, Any]]:
     return [sources] if isinstance(sources, dict) else list(sources)
 
 
+def _usable_filename(candidate: str) -> str:
+    """The basename of *candidate*, or `""` when it cannot name a file.
+
+    Taking the basename is what keeps a name the *engine* chose from steering
+    where the *caller's* file lands: `../../etc/passwd` becomes `passwd`. But
+    `Path(name).name` answers `""` for `"."` and `"/"`, and an empty final
+    component is not a refusal — `directory / ""` **is** `directory`, so the
+    caller's "put it in here" silently became "write over here itself", and the
+    sibling `.part` file then landed outside the directory they named. So an
+    unusable basename is reported as unusable and the caller falls back.
+    """
+    name = Path(candidate).name
+    return "" if name in ("", ".", "..") else name
+
+
 def _source_body(target: Any) -> dict[str, Any]:
     """Map a target to the `sources` XOR `analysis_id` request fragment."""
     if isinstance(target, Analysis):
@@ -358,7 +373,19 @@ class ContentClient:
         target = Path(destination)
         if target.is_dir():
             artifact = self.get_artifact(artifact_id)
-            name = artifact.display_filename or artifact.filename
-            target = target / Path(name).name
+            # The display name first — it is the one a person recognises — then
+            # the technical name, which is id-based and always present. Each is
+            # reduced to a basename the engine cannot use to choose a path.
+            name = _usable_filename(artifact.display_filename) or _usable_filename(
+                artifact.filename
+            )
+            if not name:
+                raise ValueError(
+                    f"artifact {artifact_id} carries no usable filename "
+                    f"(display_filename={artifact.display_filename!r}, "
+                    f"filename={artifact.filename!r}); name the destination file "
+                    "explicitly instead of passing a directory."
+                )
+            target = target / name
         self._t.stream_to(f"/artifacts/{artifact_id}/content", target)
         return target

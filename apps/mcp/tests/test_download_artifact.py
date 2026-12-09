@@ -125,6 +125,58 @@ def test_a_symlinked_destination_is_refused(root, tmp_path):
     assert outside.read_bytes() == b"whatever was there before"
 
 
+# --- the name the ENGINE supplies, which is the other untrusted input -----------
+
+
+def _client_named(display_filename: str, filename: str = "a.opus") -> ContentClient:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/content"):
+            return httpx.Response(200, content=PAYLOAD)
+        return httpx.Response(
+            200,
+            json={
+                **ARTIFACT,
+                "filename": filename,
+                "display_filename": display_filename,
+            },
+        )
+
+    return ContentClient(
+        "http://testserver",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+
+@pytest.mark.parametrize("hostile", ["../../etc/passwd", "/etc/passwd"])
+def test_a_path_in_the_engines_name_is_reduced_to_a_basename(root, hostile):
+    """`service.download_artifact`'s own comment states the rule: the engine
+    sanitizes names, but this writes to a real filesystem on an agent's
+    request, so the basename is taken regardless of what came back."""
+    result = service.download_artifact(_client_named(hostile), "art_1")
+    assert result["path"] == str(root / "passwd")
+    assert (root / "passwd").read_bytes() == PAYLOAD
+
+
+@pytest.mark.parametrize("unusable", [".", "/", "./"])
+def test_a_name_that_is_only_a_path_token_cannot_write_beside_the_root(root, unusable):
+    """The boundary check was passing a **directory** as the destination.
+
+    `Path(".").name` is `""`, and `root / ""` is `root` — so the candidate came
+    out equal to the root, satisfied `resolved == root`, and the SDK then wrote
+    its `.part` sibling as `<root>.part`, a file in the root's **parent**. The
+    one directory this server is allowed to write to was escaped by one byte of
+    engine-supplied text, and the agent saw an `IsADirectoryError` rather than
+    anything it could act on.
+    """
+    result = service.download_artifact(_client_named(unusable), "art_1")
+    assert result["path"] == str(root / "a.opus")
+    assert (root / "a.opus").read_bytes() == PAYLOAD
+    # Nothing beside the root, and no debris left inside it.
+    assert list(root.parent.glob(f"{root.name}.part")) == []
+    assert sorted(p.name for p in root.parent.iterdir()) == [root.name]
+    assert list(root.rglob("*.part")) == []
+
+
 # --- failure leaves no debris ---------------------------------------------------
 
 
