@@ -171,3 +171,42 @@ def test_no_return_address_is_fine(target):
     assert sign_in_url("https://api.example.test", target or "").endswith(
         "/auth/sign-in"
     )
+
+
+def test_the_consoles_request_tester_carries_the_visitor_too():
+    """`call_raw` was the one method that sent no identity at all.
+
+    It reaches into the transport's httpx client directly — it has to, because
+    it reports a non-2xx instead of raising one — and the visitor's cookie is
+    resolved per request inside `SyncTransport.request`. So the operator
+    console's API tester asked the engine as nobody: on a signed-in instance
+    `/jobs` and `/storage`, two of its own quick buttons, answered 401 while
+    the Jobs tab beside it listed them fine.
+    """
+    seen, http = _recorder()
+    visitor = Context({"content_session": "alice"})
+    client = CompatClient(
+        "http://engine.test",
+        headers_provider=lambda: streamlit_visitor_headers(visitor),
+    )
+    client._t._client = http
+    client._t._owns_client = False
+    client._t._static_headers = {}
+
+    status, _parsed = client.call_raw("GET", "/jobs")
+    assert status == 200
+    assert str(seen[0].url) == "http://engine.test/api/v1/jobs"
+    assert seen[0].headers.get("cookie") == "content_session=alice"
+
+
+def test_the_request_tester_carries_a_programs_key_as_well():
+    """The same bypass dropped `_static_headers`, so a console pointed at the
+    engine with an API key rather than a cookie was anonymous there too."""
+    seen, http = _recorder()
+    client = CompatClient("http://engine.test")
+    client._t._client = http
+    client._t._owns_client = False
+    client._t._static_headers = {"Authorization": "Bearer ck_live_abc"}
+
+    client.call_raw("POST", "/jobs", {"sources": []})
+    assert seen[0].headers["authorization"] == "Bearer ck_live_abc"

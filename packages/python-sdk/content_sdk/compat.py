@@ -216,9 +216,22 @@ class ContentClient:
         return self._t._client.get(f"{self._t.base_url}/openapi.json").json()
 
     def call_raw(self, method: str, path: str, body: dict | None = None):
-        """Generic caller (console request tester). Returns (status, parsed)."""
+        """Generic caller (console request tester). Returns (status, parsed).
+
+        It reaches into the transport's httpx client rather than calling
+        `request` because it must *report* a non-2xx rather than raise one —
+        but the identity is resolved per request, so bypassing `request` also
+        bypassed the visitor's cookie. On a signed-in engine the operator's
+        tester answered 401 for `/jobs` and `/storage` — two of its own quick
+        buttons — while the Jobs tab beside it listed them fine. So the
+        headers are asked for here, from the same seam every other call uses;
+        that also carries a program's API key, which was equally absent.
+        """
         resp = self._t._client.request(
-            method, f"{self._t.base_url}/api/v1{path}", json=body
+            method,
+            f"{self._t.base_url}/api/v1{path}",
+            json=body,
+            headers=self._t._request_headers(),
         )
         try:
             parsed: Any = resp.json()
