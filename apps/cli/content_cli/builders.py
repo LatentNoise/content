@@ -23,6 +23,26 @@ def _split(value: str | None) -> list[str]:
     return [x.strip() for x in (value or "").split(",") if x.strip()]
 
 
+def _sponsorblock(preset: str) -> dict | None:
+    """The preset's segments, or ``None`` for `disabled` — and a refusal for a
+    name that is neither.
+
+    This used to be `SB_PRESETS.get(preset)`, which answers `None` for an
+    unknown name exactly as it does for `disabled`: `--sponsorblock aggresive`
+    submitted a job with every sponsor left in, reported success, and said
+    nothing. The two Streamlit surfaces index the same table directly, so a
+    wrong name has always been loud there; only the CLI, which takes the name
+    as free text, could swallow one.
+    """
+    try:
+        return SB_PRESETS[preset]
+    except KeyError:
+        raise ValueError(
+            f"unknown SponsorBlock preset {preset!r} — "
+            f"choose from {', '.join(SB_PRESETS)}"
+        ) from None
+
+
 def url_source(url: str, credential: str | None = None) -> dict:
     src: dict = {"id": "main", "type": "url", "uri": url.strip()}
     if credential:
@@ -65,7 +85,7 @@ def video_request(
     subs = _split(subtitles)
     if subs:
         options["processing"] = {"embed_subtitles": subs}
-    sb = SB_PRESETS.get(sponsorblock)
+    sb = _sponsorblock(sponsorblock)
     if sb:
         options["sponsorblock"] = sb
     output: dict = {"id": "video_main", "type": "video", "options": options}
@@ -100,7 +120,7 @@ def audio_request(
     langs = _split(languages)
     if langs:
         options["languages"] = langs
-    sb = SB_PRESETS.get(sponsorblock)
+    sb = _sponsorblock(sponsorblock)
     if sb:
         options["sponsorblock"] = sb
     output: dict = {"id": "audio_main", "type": "audio"}

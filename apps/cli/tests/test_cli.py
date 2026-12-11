@@ -1,12 +1,15 @@
 """CLI shortcuts normalize to a valid canonical GenerationRequest, and command
 dispatch calls the API client correctly (no engine logic in the CLI)."""
 
+import io
 import json
+import sys
 
 import httpx
+import pytest
 from content.domain.request import GenerationRequest  # backend contract (installed)
 from content_cli import cli
-from content_cli.builders import audio_request, video_request
+from content_cli.builders import SB_PRESETS, audio_request, video_request
 from content_cli.cli import run
 from content_sdk import ContentClient
 
@@ -468,3 +471,91 @@ def test_cancel_and_retry_reach_their_routes(capsys):
     assert "POST /api/v1/jobs/job_x/cancel" in [c[0] for c in lib.calls]
     assert "POST /api/v1/jobs/job_x/retry" in [c[0] for c in lib.calls]
     assert "job_y" in out
+
+
+# --- an unknown SponsorBlock preset kept every sponsor and said nothing ---------
+
+
+def test_an_unknown_sponsorblock_preset_is_refused_not_silently_disabled():
+    """`--sponsorblock aggresive` downloaded the ads and exited 0.
+
+    The preset name was the one enum flag of this CLI without `choices`, and
+    the builder read the table with `.get()` — which answers `None` for an
+    unknown name exactly as it does for `disabled`. So one wrong letter was
+    indistinguishable from asking for no SponsorBlock at all: the job was
+    accepted, the sponsors stayed in, and nothing was printed. Case counted
+    too (`DEFAULT` was silently `disabled`).
+    """
+    rec = _Recorder()
+    with pytest.raises(SystemExit) as exit_info:
+        run(["video", "https://x", "--sponsorblock", "aggresive"], _client(rec))
+    assert exit_info.value.code == 2
+    assert not rec.requests, "a name we cannot honour must not reach the engine"
+
+
+def test_the_builders_refuse_an_unknown_preset_too():
+    """The gate is argparse, but the swallow was in the table read: a caller
+    that builds a request without the parser gets a refusal, not a job with
+    the opposite of what it asked for."""
+    for build in (video_request, audio_request):
+        with pytest.raises(ValueError, match="unknown SponsorBlock preset"):
+            build("https://x", sponsorblock="aggresive")
+
+
+def test_every_preset_argparse_accepts_the_builder_honours():
+    """`choices` and `SB_PRESETS` must not drift apart — an accepted name that
+    the builder then refused would be the same silence with a traceback."""
+    for name in SB_PRESETS:
+        req = video_request("https://x", sponsorblock=name)
+        GenerationRequest.model_validate(req)
+        carried = "sponsorblock" in req["outputs"][0]["options"]
+        assert carried is (name != "disabled"), name
+
+
+# --- the two command bodies that ran in no test at all -------------------------
+
+
+def test_audio_command_builds_and_submits(capsys):
+    """`_cmd_audio` had no coverage: every audio option could have been wired
+    to the wrong contract key without a test noticing."""
+    rec = _Recorder()
+    rc = run(
+        [
+            "audio",
+            "https://x",
+            "--format",
+            "opus",
+            "--sponsorblock",
+            "minimal",
+            "--audio-langs",
+            "fr,en",
+            "--name",
+            "track",
+        ],
+        _client(rec),
+    )
+    assert rc == 0
+    assert "job_x" in capsys.readouterr().out
+    out = next(b for m, p, b in rec.requests if p == "/api/v1/jobs")["outputs"][0]
+    assert out["type"] == "audio"
+    assert out["options"]["format"] == "opus"
+    assert out["options"]["languages"] == ["fr", "en"]
+    assert out["options"]["sponsorblock"] == {"remove": ["sponsor"], "mark": []}
+    assert out["delivery"] == {"filename": "track"}
+
+
+def test_submit_reads_a_request_from_a_file_and_from_stdin(tmp_path, monkeypatch):
+    """`submit` is the one command that takes a whole GenerationRequest as the
+    caller wrote it, and both of its readers ran in no test."""
+    request = video_request("https://x", container="mkv")
+    path = tmp_path / "request.json"
+    path.write_text(json.dumps(request))
+
+    rec = _Recorder()
+    assert run(["submit", str(path)], _client(rec)) == 0
+    assert next(b for m, p, b in rec.requests if p == "/api/v1/jobs") == request
+
+    rec = _Recorder()
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(request)))
+    assert run(["submit", "-"], _client(rec)) == 0
+    assert next(b for m, p, b in rec.requests if p == "/api/v1/jobs") == request

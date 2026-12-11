@@ -14,7 +14,7 @@ from content_sdk import ContentClient, ContentError, TransportError
 from content_sdk.resources import TERMINAL_STATUSES
 
 from content_cli import __version__
-from content_cli.builders import audio_request, video_request
+from content_cli.builders import SB_PRESETS, audio_request, video_request
 
 # Exit codes for a watched job (ADR 0021). Three outcomes, three codes: a
 # script chaining on success must not proceed as if everything arrived, and it
@@ -178,7 +178,16 @@ def _add_launch_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--credential", help="server-side cookie credential id")
     parser.add_argument("--folder", help="delivery sub-folder")
     parser.add_argument("--name", help="delivery file base name")
-    parser.add_argument("--sponsorblock", default="disabled", help="SB preset")
+    # `choices` like every other enum flag here (`--codec`, `--container`,
+    # `--format`): the preset names were free text, so a typo was answered with
+    # a job that kept every sponsor and an exit code of 0. The builder refuses
+    # one too, but argparse is where the list is also discoverable in `--help`.
+    parser.add_argument(
+        "--sponsorblock",
+        default="disabled",
+        choices=list(SB_PRESETS),
+        help="SponsorBlock preset",
+    )
     parser.add_argument("--audio-langs", dest="audio_langs", help="comma-separated")
     parser.add_argument(
         "--playlist", action="store_true", help="download each playlist item"
