@@ -195,8 +195,12 @@ class ContentClient:
 
     def sign_out(self) -> None:
         """End this session on the engine. The browser keeps a cookie that now
-        unlocks nothing, which is why the next request is a refusal."""
-        self._t.post("/auth/logout")
+        unlocks nothing, which is why the next request is a refusal.
+
+        `request`, not `post`: 204 carries no body to parse. See the typed
+        client's twin.
+        """
+        self._t.request("POST", "/auth/logout")
 
     def api_keys(self) -> list[dict]:
         """The keys of the current owner: name, created, last used. Never the

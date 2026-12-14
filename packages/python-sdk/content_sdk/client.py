@@ -171,8 +171,15 @@ class ContentClient:
 
     def sign_out(self) -> None:
         """End this session on the engine. A key is revoked, not signed out:
-        this is the browser's verb."""
-        self._t.post("/auth/logout")
+        this is the browser's verb.
+
+        `request`, not `post`: the engine answers **204 with no body** and
+        `post` parses one, so this raised `JSONDecodeError` *after* the session
+        had already been revoked. The three sibling 204 routes are all DELETEs
+        and were written against `request` from the start; this is the only one
+        reached by POST, which is how it kept the parsing wrapper.
+        """
+        self._t.request("POST", "/auth/logout")
 
     def last_request(self, source_ref: str) -> dict[str, Any] | None:
         """What this person last asked for this source (ADR 0039): the request

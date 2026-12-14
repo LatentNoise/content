@@ -191,7 +191,8 @@ class AsyncContentClient:
         return await self._t.get("/auth/me")
 
     async def sign_out(self) -> None:
-        await self._t.post("/auth/logout")
+        # `request`, not `post`: 204 carries no body to parse. See the sync twin.
+        await self._t.request("POST", "/auth/logout")
 
     async def create_api_key(self, name: str) -> dict[str, Any]:
         """**The secret is in the returned ``key`` field and nowhere else.**"""
