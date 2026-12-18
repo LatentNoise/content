@@ -3,16 +3,20 @@ requiredness propagation), and execution (material flow, skip on failed
 dependency, parent provenance)."""
 
 import json
+from pathlib import Path
 
 import pytest
 
 from content.analysis.service import AnalysisService
 from content.application.submit import submit_generation
 from content.domain.errors import RequestRejected
+from content.domain.plan import PlanStep
 from content.execution.executor import JobExecutor
 from content.identity import LOCAL_OWNER
 from content.planning.planner import build_plan
 from content.processors.subtitle_parsing import parse_subtitles, segments_to_text
+from content.processors.transcript import TranscriptProcessor
+from content.providers.base import ExecutionContext, Material, StepExecutionError
 from tests.conftest import make_request, minimal_payload
 
 SRT = """1
@@ -251,6 +255,91 @@ def test_transcript_from_bound_subtitles_has_parent_artifact(run_job, store):
     assert artifacts["transcript"]["provenance"]["parent_artifact_ids"] == [
         artifacts["subs"]["id"]
     ]
+
+
+def test_text_format_job_end_to_end(run_job, store, settings):
+    """`format: "text"` is a shipped contract option whose branch no test ran.
+
+    `test_two_transcripts_share_one_acquisition` plans one, but planning never
+    reaches the processor, so the plain-text write and — more to the point —
+    the extension the naming layer derives for a `text/plain` transcript were
+    executed by nothing. A transcript that came back `.json` for a text request
+    would have broken no test."""
+    job_id = run_job(transcript_payload({"options": {"format": "text"}}))
+    assert store.get_job(LOCAL_OWNER, job_id)["status"] == "succeeded"
+
+    artifacts = store.list_artifacts(LOCAL_OWNER, job_id)
+    assert len(artifacts) == 1
+    artifact = artifacts[0]
+    assert artifact["type"] == "transcript"
+    assert artifact["filename"] == "transcript.en.txt"
+    assert artifact["provenance"]["attributes"]["derived_from"] == "subtitles"
+
+    path = settings.data_dir / "jobs" / job_id / "artifacts" / artifact["filename"]
+    # The text derivation, not the JSON envelope: cue text only, no timings.
+    assert path.read_text() == "hello"
+
+
+# --- the processor's own refusals -----------------------------------------------
+#
+# Three guards the planner makes unreachable in a normal job: it never routes a
+# foreign operation here, never schedules the step without its dependency, and
+# the fake provider always writes usable cues. They are the processor's contract
+# with any future caller, so they are pinned directly rather than through a plan.
+
+
+def _transcript_step(**params) -> PlanStep:
+    return PlanStep(
+        id="transcript_main",
+        operation="subtitles.to_transcript",
+        provider="content.transcript",
+        params=params,
+    )
+
+
+def _ctx(tmp_path: Path, settings, materials: list[Material]) -> ExecutionContext:
+    return ExecutionContext(
+        settings=settings,
+        workdir=tmp_path,
+        stdout_log=tmp_path / "out.log",
+        stderr_log=tmp_path / "err.log",
+        timeout_seconds=60,
+        input_materials=materials,
+    )
+
+
+def test_foreign_operation_is_refused(tmp_path, settings):
+    step = _transcript_step()
+    step.operation = "media.acquire_audio"
+    with pytest.raises(StepExecutionError) as excinfo:
+        TranscriptProcessor().execute(step, _ctx(tmp_path, settings, []))
+    assert excinfo.value.code == "operation_not_supported"
+
+
+def test_no_subtitle_material_is_no_input(tmp_path, settings):
+    # A material is there, but not one this processor can read: the suffix
+    # filter is what decides, so a non-subtitle input is the same as none.
+    other = tmp_path / "notes.md"
+    other.write_text("not a subtitle file")
+    materials = [Material(path=other, media_type="text/markdown")]
+    with pytest.raises(StepExecutionError) as excinfo:
+        TranscriptProcessor().execute(
+            _transcript_step(), _ctx(tmp_path, settings, materials)
+        )
+    assert excinfo.value.code == "no_input"
+
+
+def test_subtitle_file_without_cues_is_no_output(tmp_path, settings):
+    # An acquisition can succeed and still hand over a file with nothing in it
+    # (a header-only VTT). That is not an empty transcript, it is no transcript.
+    empty = tmp_path / "subs.en.vtt"
+    empty.write_text("WEBVTT\n\nNOTE nothing was captioned\n")
+    materials = [Material(path=empty, media_type="text/vtt")]
+    with pytest.raises(StepExecutionError) as excinfo:
+        TranscriptProcessor().execute(
+            _transcript_step(), _ctx(tmp_path, settings, materials)
+        )
+    assert excinfo.value.code == "no_output"
 
 
 def test_failed_dependency_skips_transcript(run_job, store):
