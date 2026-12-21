@@ -274,6 +274,34 @@ def test_the_ceiling_is_a_ceiling():
     assert _context_for("x" * 5_000_000, 32_768) == 32_768
 
 
+def test_a_ceiling_under_the_floor_is_still_a_ceiling():
+    """The range the test above does not reach, and the one where the clamp's
+    two bounds cross.
+
+    `CONTENT_OLLAMA_MAX_CONTEXT` is documented as a bound "because the memory
+    is the daemon's" — an operator on a small box says 2048 and means it. The
+    floor is this module's own default; when a default out-ranks that, the
+    engine asks the daemon to reserve twice what the operator budgeted, and on
+    a box chosen to fit that number there is no second place for it to come
+    from. Every ceiling from 1 to 4095 used to answer 4096.
+    """
+    assert _context_for("x" * 500, 2_048) == 2_048
+    assert _context_for("x" * 5_000_000, 2_048) == 2_048
+    assert _context_for("x" * 500, 1) == 1
+
+
+def test_no_ceiling_is_ever_exceeded():
+    """The invariant behind both tests above, asserted over the range rather
+    than at two points — a floor and a ceiling that come from two different
+    authorities can always be made to cross again by moving either one."""
+    for ceiling in (1, 512, 1_024, 2_048, 4_095, 4_096, 8_192, 32_768, 262_144):
+        for length in (0, 500, 60_000, 5_000_000):
+            window = _context_for("x" * length, ceiling)
+            assert window is not None and 0 < window <= ceiling, (
+                f"ceiling={ceiling}, prompt={length} chars -> {window}"
+            )
+
+
 def test_zero_hands_the_choice_back_to_the_daemon():
     """The pre-0.6.8 behaviour, kept reachable: an operator who has tuned
     OLLAMA_CONTEXT_LENGTH themselves does not want it second-guessed."""

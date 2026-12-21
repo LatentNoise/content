@@ -54,7 +54,9 @@ _CHARS_PER_TOKEN_DENSE = 3
 _OUTPUT_HEADROOM_TOKENS = 2048
 
 # Below this, asking for a smaller window than the daemon would have used gains
-# nothing and risks clipping a short prompt.
+# nothing and risks clipping a short prompt. It is a *default*, not a demand:
+# `_context_for` caps it by the operator's ceiling, which is the stronger claim
+# of the two (see there).
 _MIN_CONTEXT_TOKENS = 4096
 
 
@@ -74,11 +76,19 @@ def _context_for(prompt: str, ceiling: int) -> int | None:
     be read whole on one machine and halved on another. Asking per request is both
     more correct and cheaper: a short summary no longer reserves a window sized
     for the longest job the operator once anticipated.
+
+    The clamp's two bounds come from two different authorities, which is why
+    the order matters: the floor is this module's default, the ceiling is an
+    operator stating how much memory the daemon they run actually has
+    (``CONTENT_OLLAMA_MAX_CONTEXT``). When they cross — any ceiling under
+    ``_MIN_CONTEXT_TOKENS`` — the ceiling wins, because a default must never
+    out-rank a statement about somebody else's hardware.
     """
     if ceiling <= 0:
         return None  # explicitly disabled: whatever the daemon decides
     need = len(prompt) // _CHARS_PER_TOKEN_DENSE + _OUTPUT_HEADROOM_TOKENS
-    return max(_MIN_CONTEXT_TOKENS, min(need, ceiling))
+    floor = min(_MIN_CONTEXT_TOKENS, ceiling)
+    return max(floor, min(need, ceiling))
 
 
 def _warn_if_truncated(prompt, payload, model, ctx) -> None:
