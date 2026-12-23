@@ -53,7 +53,14 @@ jobs:
           set -euo pipefail
           LABEL="ytdlp-base-update"
 
-          # The label is the dedupe key. Create it once, ignore "already exists".
+          # The label is the dedupe key, and it cannot also be a title search:
+          # the title names the available version, so it changes whenever
+          # upstream moves and would never match the thread it is meant to
+          # update. That makes the label this job's *exclusive* property — any
+          # other workflow filing under it gets adopted and rewritten here. One
+          # did, until 2026-12-21: see ytdlp-refresh.yml, which now files its
+          # blocked-rebuild finding under `ytdlp-refresh-blocked`.
+          # tests/test_ytdlp_issue_labels.py keeps the two apart.
           gh label create "$LABEL" \
             --description "A newer jauderho/yt-dlp base image is available" \
             --color FBCA04 2>/dev/null || true

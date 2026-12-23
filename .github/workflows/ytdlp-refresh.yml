@@ -194,11 +194,22 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          LABEL="ytdlp-base-update"
+          # Its own label, not the watcher's. These two workflows file two
+          # different findings, and the watcher dedupes on the label *alone* —
+          # it has to, because its title carries the version and so changes
+          # every time upstream moves. Sharing one label therefore means the
+          # watcher adopts whatever this job filed most recently and rewrites
+          # it. That is not hypothetical: on 2026-12-21 at 13:34 this step
+          # opened #107, and at 15:13 the watcher renamed it to
+          # "yt-dlp 2026.12.12 available" and replaced its body, so the finding
+          # that v0.8.5 no longer builds disappeared for a day. The next run
+          # could not find its title either, and filed #108 — while #100, the
+          # watcher's real thread, sat orphaned as a duplicate.
+          LABEL="ytdlp-refresh-blocked"
           TITLE="$RELEASE cannot be rebuilt on the current yt-dlp base"
           gh label create "$LABEL" \
-            --description "A newer jauderho/yt-dlp base image is available" \
-            --color FBCA04 2>/dev/null || true
+            --description "A released tree no longer builds on the current yt-dlp base" \
+            --color B60205 2>/dev/null || true
 
           cat > body.md <<BODY
           The daily refresh cannot re-point the moving tags: **\`$RELEASE\` no

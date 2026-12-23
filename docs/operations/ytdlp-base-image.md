@@ -113,6 +113,13 @@ resolves to, and compares digests.
   that issue is already open, it is **edited in place** — a pending bump is one
   thread, not a monthly pile.
 
+`ytdlp-base-update` belongs to this workflow alone. It is the whole dedupe key —
+the title names the available version, so it moves with upstream and cannot
+identify the thread — which means an issue filed under that label by anything
+else is adopted and rewritten on the next Monday. The daily refresh files its
+blocked-rebuild finding under **`ytdlp-refresh-blocked`** for exactly that
+reason; `tests/test_ytdlp_issue_labels.py` fails if the two ever converge again.
+
 It needs no secret (`GITHUB_TOKEN` with `issues: write`), touches no file, opens
 no pull request, and builds nothing. Run it by hand any time:
 
