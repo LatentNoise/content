@@ -19,6 +19,7 @@ script that forgets to drop privileges.
 from __future__ import annotations
 
 import pathlib
+import re
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 DOCKERFILE = (REPO / "apps" / "backend" / "Dockerfile").read_text()
@@ -51,7 +52,12 @@ def test_the_image_does_not_pin_itself_to_the_unprivileged_user():
 
 def test_the_script_drops_privileges():
     assert "su-exec" in ENTRYPOINT, "the app must not keep running as root"
-    assert "apk add --no-cache su-exec" in DOCKERFILE, "su-exec must be installed"
+    # Installed by name in an `apk add`, wherever that step sits: it moved into
+    # the one install step when the base stopped shipping a package manager.
+    installs = re.findall(r"apk add --no-cache ([^\n]+)", DOCKERFILE)
+    assert any("su-exec" in line.split() for line in installs), (
+        "su-exec must be installed"
+    )
     assert 'exec su-exec "$APP_USER" "$@"' in ENTRYPOINT
 
 

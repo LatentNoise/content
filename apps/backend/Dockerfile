@@ -16,6 +16,30 @@
 # a newer upstream image appears; it never edits this file.
 ARG YTDLP_BASE_VERSION=2026.08.19
 ARG YTDLP_BASE_DIGEST=sha256:4704b4823e0aebc56eb05483e1eed6295529a92554cb35479921f236a6ab72f0
+
+# The package manager, for the length of the build and not a layer longer.
+#
+# The base stopped shipping one on 2026-12-20: upstream now deletes `apk-tools`
+# as the last step of its own build, so every `apk add` in this file answered
+# `apk: not found`. Nothing here could be built on any base published since:
+# not a newer pin, and not the released tree the daily refresh rebuilds on the
+# newest base, which is how the moving tags stopped receiving a fresher yt-dlp.
+#
+# What the base kept is everything apk works *on*: /etc/apk/repositories, the
+# signing keys and the installed-package database. Only the program is gone. So
+# this stage supplies a statically linked one, and the install step below
+# borrows it through a bind mount. It is never copied in, which leaves the image
+# the way upstream now intends its own: no package manager at runtime.
+#
+# Pinned like the base, and for the same reason. It only has to be *an* Alpine
+# that can install apk-tools-static: what gets installed further down comes
+# from the repositories the base itself names, not from this stage, so the two
+# do not have to be the same Alpine release — verified on the Alpine 3.24 base
+# of the 2026.08.19 pin, which still ships apk, and on the 3.25 bases published
+# since, which do not.
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS apk
+RUN apk add --no-cache apk-tools-static
+
 FROM jauderho/yt-dlp:${YTDLP_BASE_VERSION}@${YTDLP_BASE_DIGEST}
 
 # Re-declared: an ARG consumed by FROM is out of scope in the build stage.
@@ -32,10 +56,18 @@ LABEL org.opencontainers.image.base.name="docker.io/jauderho/yt-dlp:${YTDLP_BASE
     org.opencontainers.image.url="https://github.com/LatentNoise/content" \
     org.opencontainers.image.version="0.8.5"
 
+# Everything the image takes from Alpine, in the one step that has apk — the
+# static binary of the stage above, mounted for this RUN and gone after it.
+#
 # ttf-dejavu: PDF output for non-Latin scripts. Without a Unicode font the
 # renderer falls back to Helvetica, which draws Latin-1 only — a Japanese or
 # Cyrillic translation would lose its characters.
-RUN apk add --no-cache tini ca-certificates curl ttf-dejavu
+#
+# su-exec: the privilege dropper for the entrypoint. The container starts as
+# root only long enough to make the mounted state writable (see
+# docker-entrypoint.sh).
+RUN --mount=type=bind,from=apk,source=/sbin/apk.static,target=/sbin/apk \
+    apk add --no-cache tini ca-certificates curl ttf-dejavu su-exec
 
 # yt-dlp self-update at build time. OFF by default, and deliberately so: it
 # used to run unconditionally, which meant the version actually shipped was
@@ -180,9 +212,6 @@ mkdir -p /data
 addgroup -g 1000 content
 adduser -D -s /bin/sh -u 1000 -G content content
 chown -R content:content /app /data
-# Privilege dropper for the entrypoint: the container starts as root only
-# long enough to make the mounted state writable (see docker-entrypoint.sh).
-apk add --no-cache su-exec
 SH
 
 COPY --chmod=0755 apps/backend/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh

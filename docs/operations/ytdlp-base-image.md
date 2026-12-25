@@ -97,6 +97,33 @@ can additionally make a running instance warn in its UI about an ageing yt-dlp;
 it is off by default, because age alone cannot distinguish "stale" from "the
 newest release, which happens to be weeks old".)
 
+### The base ships no package manager
+
+Since 2026-12-20 the upstream image deletes `apk-tools` as the last step of its own build. It is still Alpine — `/etc/apk/repositories`, the signing keys and the installed-package database are all there — but there is no `apk` left to run, so a plain `RUN apk add …` on it answers `apk: not found`. That is what froze the daily refresh on 2026-12-21: `v0.8.5`'s Dockerfile called `apk add` twice.
+
+The Dockerfile therefore brings its own, for the length of the build:
+
+```dockerfile
+FROM alpine:3.25.1@sha256:… AS apk
+RUN apk add --no-cache apk-tools-static
+
+FROM jauderho/yt-dlp:${YTDLP_BASE_VERSION}@${YTDLP_BASE_DIGEST}
+RUN --mount=type=bind,from=apk,source=/sbin/apk.static,target=/sbin/apk \
+    apk add --no-cache tini ca-certificates curl ttf-dejavu su-exec
+```
+
+The static binary is mounted for that one step and never copied in, so the published image carries no package manager either — the property upstream just gave its own. Three things follow from it:
+
+- **Everything the image takes from Alpine goes into that one step.** A second `RUN apk add` further down builds fine on a base that still ships apk and fails on the next one that does not, which is exactly how this was found. `tests/test_image_brings_its_own_package_manager.py` refuses it.
+- **`docker compose exec content apk add …` no longer works**, by upstream's design and now by ours. An operator who needs one more package builds an image `FROM` this one, with the same two instructions.
+- **The Alpine stage is pinned by version and digest, and nothing watches it.** It only has to be *an* Alpine that can install `apk-tools-static`: the packages themselves come from the repositories the base names, so the two need not be the same Alpine release — the same Dockerfile builds on the Alpine 3.24 base of the `2026.08.19` pin, which still ships apk, and on the 3.25 bases upstream publishes now, which do not. Move it when a bump fails at the install step, or when its Alpine release reaches end of life:
+
+  ```bash
+  docker buildx imagetools inspect alpine:<version> --format '{{.Manifest.Digest}}'
+  ```
+
+What this still assumes about the base is that it stays an Alpine with its apk database in place. If upstream ever strips that too, the install step fails loudly at build time and the refresh files its `ytdlp-refresh-blocked` issue — the image that is already published keeps working.
+
 ## How an update is detected
 
 [`.github/workflows/ytdlp-base-check.yml`](../../.github/workflows/ytdlp-base-check.yml)
