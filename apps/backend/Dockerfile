@@ -54,7 +54,7 @@ LABEL org.opencontainers.image.base.name="docker.io/jauderho/yt-dlp:${YTDLP_BASE
     org.opencontainers.image.source="https://github.com/LatentNoise/content" \
     org.opencontainers.image.authors="Yann Orieult" \
     org.opencontainers.image.url="https://github.com/LatentNoise/content" \
-    org.opencontainers.image.version="0.8.5"
+    org.opencontainers.image.version="0.8.6"
 
 # Everything the image takes from Alpine, in the one step that has apk — the
 # static binary of the stage above, mounted for this RUN and gone after it.
