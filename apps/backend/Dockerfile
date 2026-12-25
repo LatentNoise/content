@@ -14,8 +14,8 @@
 # Bumping it is a deliberate, validated act: see
 # docs/operations/ytdlp-base-image.md. A scheduled workflow files an issue when
 # a newer upstream image appears; it never edits this file.
-ARG YTDLP_BASE_VERSION=2026.08.19
-ARG YTDLP_BASE_DIGEST=sha256:4704b4823e0aebc56eb05483e1eed6295529a92554cb35479921f236a6ab72f0
+ARG YTDLP_BASE_VERSION=2026.12.12
+ARG YTDLP_BASE_DIGEST=sha256:d00f78accde7c896806748cb7d9469e8b13fef2369aad75e3864e19eeffda895
 
 # The package manager, for the length of the build and not a layer longer.
 #
