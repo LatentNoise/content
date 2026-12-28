@@ -211,26 +211,41 @@ destinations.
 
 ## Direct API access
 
-The REST API is **open by design** (no authentication in V1): any HTTP client —
-curl, the SDK, a script, another service — always reaches the backend directly,
-with no mandatory detour through the SDK or a UI. The existing guards never
-block access itself: SSRF (`ALLOW_PRIVATE_NETWORKS`) only concerns *source*
-URLs, `ALLOWED_INPUT_ROOTS` only `file` sources.
+The REST API is **reachable by design**: any HTTP client — curl, the SDK, a
+script, another service — always reaches the backend directly, with no mandatory
+detour through the SDK or a UI. What *reachable* costs you depends on one
+setting, `CONTENT_AUTH_MODE` (ADR 0030), and the default is the permissive one:
 
-**Uploads sharpen this.** `POST /api/v1/uploads` (ADR 0020) is the first
-endpoint that lets a caller write bytes to the engine's disk: before it, the
-worst an unauthenticated stranger on your network could do was make the engine
-*fetch* something; now they can make it *store* something. `MAX_UPLOAD_BYTES`,
-`UPLOADS_TOTAL_BYTES` and the TTL bound how much, and upload ids are random
-enough that enumeration is impractical — but an id is identity, not
-authorization: anyone who can reach the API can upload, and anyone holding an
-id can reference it. Treat it as one more reason for the reverse proxy below.
+| `CONTENT_AUTH_MODE` | Who may call | |
+| --- | --- | --- |
+| `none` *(default)* | anyone who can reach the port | No credential is asked for and every request belongs to one implicit owner, `local` — the self-hosted contract of ADR 0024. **This is an unauthenticated API: whoever reaches it is the owner of everything on it.** |
+| `token` | a valid credential, or nobody | Every route that touches user data answers **401** without one. Two carriers, one identity: a `Bearer` **API key** (minted with `POST /api/v1/auth/keys`, shown once) for a program, a **session cookie** for a browser (the sign-in door, ADR 0033). What stays open is the routes that report facts about the *installation* and hold nobody's data — `/api/v1/health`, `/system`, `/catalog`, `/config`, `/notifications`, `POST /capabilities` — plus the sign-in door itself, which has to run before anyone is known. |
 
-The one special case: a
-**JavaScript client in a browser** on another origin needs CORS — opt-in through
+So an instance exposed beyond the local network has two ways to stop being open,
+and they compose: turn the engine's own door on, and/or put an authenticating
+reverse proxy in front (see below). The door is the one that gives each person
+their own jobs, artifacts and quota; the proxy is the one that works without a
+mailer. ⚠️ `CONTENT_AUTH_MODE=token` needs a reachable mailer before you set it,
+or nobody can sign in — read the *Signing in* block of `.env.example` first.
+
+Neither mode is affected by the other guards, which never block access itself:
+SSRF (`ALLOW_PRIVATE_NETWORKS`) only concerns *source* URLs,
+`ALLOWED_INPUT_ROOTS` only `file` sources.
+
+**Uploads sharpen the default mode.** `POST /api/v1/uploads` (ADR 0020) is the
+first endpoint that lets a caller write bytes to the engine's disk: before it,
+the worst an unauthenticated stranger on your network could do was make the
+engine *fetch* something; now they can make it *store* something.
+`MAX_UPLOAD_BYTES`, `UPLOADS_TOTAL_BYTES` and the TTL bound how much, and upload
+ids are random enough that enumeration is impractical — but an id is identity,
+not authorization: in `none` mode anyone who can reach the API can upload, and
+anyone holding an id can reference it. Treat it as one more reason to close the
+instance, either way above.
+
+The one special case, and it is orthogonal to both modes: a **JavaScript client
+in a browser** on another origin needs CORS — opt-in through
 `CONTENT_CORS_ORIGINS` (disabled by default, which also blocks drive-by requests
-from arbitrary sites). To expose the instance outside the local network, put an
-authenticating reverse proxy in front (the API provides no auth of its own).
+from arbitrary sites).
 
 ## Cookies / authentication
 
@@ -292,10 +307,25 @@ caller sees. The analysis error also carries `details.cookies` as
 ## yt-dlp freshness (important)
 
 YouTube quickly breaks old versions of yt-dlp (the "n" challenge, signature
-updates). The `content` image **auto-updates yt-dlp at build time** (`yt-dlp -U`),
-and the base provides a JS runtime (deno) to solve the challenge. **Rebuild
-regularly** (`docker compose build content`) to keep up with YouTube's changes. A
+updates), and the base provides a JS runtime (deno) to solve the challenge. A
 stale yt-dlp shows up as `analysis_failed` / `No video formats found`.
+
+**The image does not update yt-dlp on its own, and rebuilding does not make it
+newer.** The base is pinned to an exact release *and* its digest, and
+`YTDLP_SELF_UPDATE` defaults to `false`, so `docker compose build content`
+reproduces the version the pin names rather than fetching today's. That is
+deliberate — an unconditional `yt-dlp -U` made the pin decoration, and a
+regression could be neither reproduced nor attributed. The full policy, the
+detection loop and the maintainer's bump procedure are
+[`ytdlp-base-image.md`](ytdlp-base-image.md).
+
+What an operator can do about freshness:
+
+| | |
+| --- | --- |
+| Take whatever upstream published today, giving up reproducibility | `docker compose build content --build-arg YTDLP_SELF_UPDATE=true` |
+| Follow a moving tag, which is what compose does by default | `docker compose pull && docker compose up -d`. A daily workflow rebuilds the current release on the newest upstream base whenever one appears and re-points `latest`, `X.Y` and `X` at it, so a `latest` instance is at most a day behind yt-dlp. `X.Y.Z` is never touched: pin it to stay on exactly what shipped |
+| Be told when the one you run is ageing | `CONTENT_YTDLP_MAX_AGE_DAYS=<n>` makes the UIs warn past `<n>` days; off (`0`) by default, because age alone cannot tell "stale" from "the newest release, which happens to be weeks old" |
 
 ## Speech-to-text (optional)
 

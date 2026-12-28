@@ -411,11 +411,13 @@ def create_app(
                 await queue.stop()
 
     app = FastAPI(title="Content API", version=__version__, lifespan=lifespan)
-    # The API is open by design (no auth in V1): every client — curl, the SDK,
-    # scripts — can always reach the backend directly. CORS is the one browser-
-    # specific gate; it stays OFF unless the operator opts in with explicit
-    # origins (CONTENT_CORS_ORIGINS), which also keeps drive-by browser
-    # requests from arbitrary websites blocked by default.
+    # Every client — curl, the SDK, scripts — can always reach the backend
+    # directly; whether it is asked for a credential is CONTENT_AUTH_MODE
+    # (`none` asks for nothing, `token` answers 401 — see api/auth.py). CORS is
+    # the one browser-specific gate and is orthogonal to the mode: it stays OFF
+    # unless the operator opts in with explicit origins
+    # (CONTENT_CORS_ORIGINS), which also keeps drive-by browser requests from
+    # arbitrary websites blocked by default.
     if settings.cors_origins:
         app.add_middleware(
             CORSMiddleware,
