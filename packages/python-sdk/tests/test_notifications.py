@@ -128,6 +128,78 @@ def test_source_offer_never_invents_a_url():
     assert url == ""
 
 
+# --- the footer asks once per session, not once per click ---------------------
+
+
+class CountingSystemClient(SystemClient):
+    """A `SystemClient` that remembers how often it was asked."""
+
+    def __init__(self, payload=None, error: Exception | None = None):
+        super().__init__(payload, error)
+        self.calls = 0
+
+    def system(self):
+        self.calls += 1
+        return super().system()
+
+
+def test_the_footer_asks_the_engine_once_per_session():
+    """A Streamlit script re-runs on every click and draws the footer each time.
+    The licence cannot change while somebody is looking at the page, so paying a
+    `/system` round-trip per interaction is latency bought for nothing."""
+    client = CountingSystemClient(
+        {"license": "FSL-1.1-ALv2", "source_url": "https://x"}
+    )
+    state: dict = {}
+    first = legal._source_offer_once(client, state)
+    for _ in range(9):
+        assert legal._source_offer_once(client, state) == first
+    assert first == ("FSL-1.1-ALv2", "https://x")
+    assert client.calls == 1
+
+
+def test_an_instance_without_a_source_url_is_cached_too():
+    """The answer "no source URL configured" is an answer. Caching only the
+    truthy ones would leave exactly those instances paying per click."""
+    client = CountingSystemClient({"license": "FSL-1.1-ALv2"})
+    state: dict = {}
+    assert legal._source_offer_once(client, state) == ("FSL-1.1-ALv2", "")
+    assert legal._source_offer_once(client, state) == ("FSL-1.1-ALv2", "")
+    assert client.calls == 1
+
+
+def test_a_backend_that_did_not_answer_is_retried_on_the_next_rerun():
+    """A backend still starting when the page first loaded must get another
+    chance, rather than showing the bare fallback for the whole session."""
+    client = CountingSystemClient(error=RuntimeError("down"))
+    state: dict = {}
+    assert legal._source_offer_once(client, state) == ("FSL-1.1-ALv2", "")
+    assert legal._source_offer_once(client, state) == ("FSL-1.1-ALv2", "")
+    assert client.calls == 2
+    assert state == {}
+
+
+def test_a_backend_that_recovers_is_then_cached():
+    client = CountingSystemClient(error=RuntimeError("down"))
+    state: dict = {}
+    legal._source_offer_once(client, state)
+    client._error = None
+    client._payload = {"license": "FSL-1.1-ALv2", "source_url": "https://x/fork"}
+    assert legal._source_offer_once(client, state) == ("FSL-1.1-ALv2", "https://x/fork")
+    assert legal._source_offer_once(client, state) == ("FSL-1.1-ALv2", "https://x/fork")
+    # One refusal, one answer, then the cache: the third call asks nothing.
+    assert client.calls == 2
+
+
+def test_a_nonsense_answer_is_not_cached():
+    """`system()` answering a string is not an instance that reported no URL."""
+    client = CountingSystemClient("not a dict")
+    state: dict = {}
+    assert legal._source_offer_once(client, state) == ("FSL-1.1-ALv2", "")
+    legal._source_offer_once(client, state)
+    assert client.calls == 2
+
+
 # --- version mismatch (the one client-built notification) -----------------------
 
 
