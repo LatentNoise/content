@@ -730,3 +730,52 @@ def test_a_source_never_asked_for_gets_the_usual_defaults(run_app):
     sent = _generation_request(at)
     video = next(o for o in sent["outputs"] if o["type"] == "video")
     assert "folder" not in (video.get("delivery") or {})
+
+
+# --- the deployment document is asked for once per run, not twice ---------------
+
+
+def test_a_surface_asks_the_engine_for_its_config_once_per_run(run_app, monkeypatch):
+    """Studio and HomeTube each read two things from `GET /config`: the public
+    address every link is built on, and the credential kinds they offer. They
+    used to fetch the whole document twice for that — once through
+    `signin.public_api_url`, which caches it, and once directly, which did not —
+    so every widget interaction paid a blocking round-trip for bytes already in
+    hand. Both now read the one session-scoped cache.
+    """
+    from conftest import FakeContentClient
+
+    base = FakeContentClient.config
+    calls: list[int] = []
+
+    def counting(self):
+        calls.append(1)
+        return base(self)
+
+    monkeypatch.setattr(FakeContentClient, "config", counting, raising=False)
+    for surface in ("studio", "hometube", "console"):
+        calls.clear()
+        at = run_app(surface)
+        assert not at.exception, (surface, at.exception)
+        assert len(calls) == 1, (surface, len(calls))
+
+
+def test_a_rerun_does_not_ask_the_engine_for_its_config_again(run_app, monkeypatch):
+    """A Streamlit script re-runs top to bottom on every click, and the
+    deployment cannot change while somebody is looking at the page."""
+    from conftest import FakeContentClient
+
+    base = FakeContentClient.config
+    calls: list[int] = []
+
+    def counting(self):
+        calls.append(1)
+        return base(self)
+
+    monkeypatch.setattr(FakeContentClient, "config", counting, raising=False)
+    at = run_app("studio")
+    assert not at.exception, at.exception
+    asked_on_first_run = len(calls)
+    at.run()
+    assert not at.exception, at.exception
+    assert len(calls) == asked_on_first_run, (asked_on_first_run, len(calls))

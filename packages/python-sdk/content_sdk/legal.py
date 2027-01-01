@@ -66,7 +66,7 @@ def _source_offer_once(client: Any, session_state) -> tuple[str, str]:
     ticking an output, switching a source type — costs a `/system` round-trip
     before the page redraws, for a licence and a link that cannot change while
     somebody is looking at the page. Same reasoning and same session-scoped
-    shape as `signin._engine_facts` and `notifications._backend_version`, which
+    shape as `signin._config_once` and `notifications._backend_version`, which
     is also what keeps the three surfaces consistent.
 
     A backend that did not answer is *not* cached: one that was still starting

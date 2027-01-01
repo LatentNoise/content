@@ -27,7 +27,12 @@ from content_sdk.compat import (
     streamlit_visitor_headers,
 )
 from content_sdk.i18n import language_selector, t
-from content_sdk.signin import public_api_url, render_identity, render_sidebar
+from content_sdk.signin import (
+    engine_config,
+    public_api_url,
+    render_identity,
+    render_sidebar,
+)
 from content_sdk.status import ago, better_status, display, is_producible, job_label
 
 API_URL = os.getenv("CONTENT_API_URL", "http://localhost:8000")
@@ -244,7 +249,9 @@ try:
     health = client.health()
     backend_ok = health.get("status") == "ok"
     version = health.get("version", "?")
-    config = client.config()
+    # Already fetched and cached for this session by `public_api_url` above:
+    # free here, where a direct `client.config()` cost a round-trip per rerun.
+    config = engine_config(client)
     credentials = config.get("credentials", [])
     credential_files = {
         c["id"]: c for c in config.get("credentials_info", []) if "id" in c

@@ -53,33 +53,66 @@ from typing import Any
 from content_sdk.compat import is_unauthenticated, sign_in_url, sign_out_url
 from content_sdk.i18n import t
 
-__all__ = ["Visitor", "public_api_url", "render_identity", "render_sidebar"]
+__all__ = [
+    "Visitor",
+    "engine_config",
+    "public_api_url",
+    "render_identity",
+    "render_sidebar",
+]
 
 # The icon each surface carries in its own sidebar heading, so a chip pointing
 # at it looks like the place it leads to.
 _ICONS = {"studio": "🧩", "console": "🛠️", "hometube": "🎬"}
 
+_CONFIG_KEY = "_content_engine_config"
 
-def _engine_facts(client: Any) -> dict[str, Any]:
-    """What the engine says about the deployment, read once per browser session.
+
+def _config_once(client: Any, session_state) -> dict[str, Any]:
+    """The engine's `/config` document, read once per browser session.
 
     The deployment does not change while somebody is looking at it, and a
     Streamlit script runs on every click; asking on each run would be a request
     per click for an answer that cannot differ.
+
+    A backend that did not answer is *not* cached: one that was still starting
+    when the page first loaded gets another chance on the next rerun, instead of
+    being treated as an engine that declares nothing for the rest of the
+    session. Same reasoning and same session-scoped shape as
+    `legal._source_offer_once` and `notifications._backend_version`.
+    """
+    cached = session_state.get(_CONFIG_KEY)
+    if isinstance(cached, dict):
+        return cached
+    try:
+        config = client.config()
+    except Exception:  # noqa: BLE001 — an engine that says nothing is fine
+        return {}
+    if not isinstance(config, dict):
+        return {}
+    session_state[_CONFIG_KEY] = config
+    return config
+
+
+def engine_config(client: Any) -> dict[str, Any]:
+    """What the engine declares about the deployment, once per browser session.
+
+    The whole document, so a surface that needs one more of its fields — the
+    credential kinds, say — reads it from here rather than paying a second
+    round-trip per rerun for bytes already in hand.
     """
     import streamlit as st
 
-    key = "_content_engine_facts"
-    if key not in st.session_state:
-        try:
-            config = client.config() or {}
-        except Exception:  # noqa: BLE001 — an engine that says nothing is fine
-            config = {}
-        st.session_state[key] = {
-            "surfaces": list(config.get("surfaces") or []),
-            "public_api_url": str(config.get("public_api_url") or "").rstrip("/"),
-        }
-    return st.session_state[key]
+    return _config_once(client, st.session_state)
+
+
+def _engine_facts(client: Any) -> dict[str, Any]:
+    """The two fields this module itself draws from `/config`."""
+    config = engine_config(client)
+    return {
+        "surfaces": list(config.get("surfaces") or []),
+        "public_api_url": str(config.get("public_api_url") or "").rstrip("/"),
+    }
 
 
 def public_api_url(client: Any, *, fallback: str) -> str:

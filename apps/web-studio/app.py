@@ -28,7 +28,12 @@ from content_sdk.compat import (
     streamlit_visitor_headers,
 )
 from content_sdk.i18n import language_selector, t
-from content_sdk.signin import public_api_url, render_identity, render_sidebar
+from content_sdk.signin import (
+    engine_config,
+    public_api_url,
+    render_identity,
+    render_sidebar,
+)
 from content_sdk.status import better_status, display, is_producible, job_label
 from content_sdk.uploads import upload_once
 
@@ -188,11 +193,13 @@ try:
     health = client.health()
     backend_ok = health.get("status") == "ok"
     version = health.get("version", "?")
-    config = client.config()
+    # Already fetched and cached for this session by `public_api_url` above:
+    # free here, where a direct `client.config()` cost a round-trip per rerun.
+    config = engine_config(client)
     credentials = config.get("credentials", [])
 except Exception as exc:  # noqa: BLE001
-    # Not a refusal: the gate above already settled identity, and these two
-    # routes carry no owner. Anything failing here is the engine itself.
+    # Not a refusal: the gate above already settled identity, and the health
+    # route carries no owner. Anything failing here is the engine itself.
     st.error(t("studio.backend_unreachable", url=API_URL, error=exc))
 
 with st.sidebar:
